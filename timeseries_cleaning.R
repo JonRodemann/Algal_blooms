@@ -783,7 +783,7 @@ str(wbwind)
 wbwind$dir <- as.numeric(wbwind$dir)
 wbwind$speed <- as.numeric(wbwind$speed)
 
-mon_fun1 <- fuas.numeric()mon_fun1 <- function(x, y, w, z){ #for data only needed to be grouped once, x = dataset, y = date column, w is column for the mean, z = quoted name for new mean column
+mon_fun1 <- function(x, y, w, z){ #for data only needed to be grouped once, x = dataset, y = date column, w is column for the mean, z = quoted name for new mean column
   b <- x %>% mutate(date = mdy({{y}})) %>% mutate(date = as.Date(format(date, '%Y-%m-01')))%>% group_by(date) %>% summarize(mean = mean({{w}}, na.rm = T)) %>% dplyr::rename(!!z := mean)
   return(b)
 }
@@ -850,7 +850,11 @@ area1 <- area %>%
 
 # View the first few rows of the cleaned data
 head(area1)
+str(area1)
 
+ggplot(area1)+
+  geom_line(aes(x = date, y = area_updated))+
+  theme_classic()
 
 str(garchl1)
 str(dat)

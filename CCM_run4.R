@@ -7,7 +7,7 @@ library(future.apply)
 library(rlang)
 
 # Load data
-dat <- read.csv("SSA_run4_dates.csv")
+dat1 <- read.csv("SSA_run4_dates.csv")
 datsat <- read.csv('SSA_sat_dates.csv')
 datwind <- read.csv('SSA_wind_dates.csv')
 datflow <- read.csv('SSA_flowcum.csv')
@@ -582,6 +582,13 @@ plot( x = ccm$LibMeans$LibSize,
   gtnloadgargrabchl <- loopccmlaglead(dat, 'gtnload', 'gargrabchl', 12,2,1,3)
   gtploadgargrabchl <- loopccmlaglead(dat, 'gtpload', 'gargrabchl', 12,2,1,3)
   gdocloadgargrabchl <- loopccmlaglead(dat, 'gdocload', 'gargrabchl', 12,2,1,3)
+  chpstagegargrabchl <- loopccmlaglead(dat, 'chp_stage', 'gargrabchl', 12,2,1,3)
+  ctocgargrabchl <- loopccmlaglead(dat, 'cTOC', 'gargrabchl', 12,2,1,3)
+  aflowcumgargrabchl <- loopccmlaglead(dat, 'aflow_cum', 'gargrabchl', 12,2,1,3)
+  ctpgargrabchl <- loopccmlaglead(dat, 'cTP', 'gargrabchl', 12,2,1,3)
+  ctngargrabchl <- loopccmlaglead(dat, 'cTN', 'gargrabchl', 12,2,1,3)
+  cphgargrabchl <- loopccmlaglead(dat, 'cpH', 'gargrabchl', 12,2,1,3)
+  cturbgargrabchl <- loopccmlaglead(dat, 'cturb', 'gargrabchl', 12,2,1,3)
   
   #area_updated first. e = 3, t = 2, er = 4
   actparea <- loopccmlaglead(dat, 'actp', 'area_updated', 12,3,2,4)
@@ -614,9 +621,12 @@ plot( x = ccm$LibMeans$LibSize,
   gtnloadarea <- loopccmlaglead(dat, 'gtnload', 'area_updated', 12,3,2,4)
   gtploadarea <- loopccmlaglead(dat, 'gtpload', 'area_updated', 12,3,2,4)
   gdocloadarea <- loopccmlaglead(dat, 'gdocload', 'area_updated', 12,3,2,4)
-
-
-
+  chpstagearea <- loopccmlaglead(dat, 'chp_stage', 'area_updated', 12,3,2,4)
+  ctocarea <- loopccmlaglead(dat, 'cTOC', 'area_updated', 12,3,2,4)
+  ctparea <- loopccmlaglead(dat, 'cTP', 'area_updated', 12,3,2,4)
+  ctnarea <- loopccmlaglead(dat, 'cTN', 'area_updated', 12,3,2,4)
+  cpharea <- loopccmlaglead(dat, 'cpH', 'area_updated', 12,3,2,4)
+  cturbarea <- loopccmlaglead(dat, 'cturb', 'area_updated', 12,3,2,4)
   
   graphlag <- function(x){
   x1 <- x %>% slice(2:n())
@@ -875,6 +885,7 @@ rhogargrabrTOC <- rho_lagleadfun_parallel(dat, 'rTOC', 'gargrabchl', 2,1,3,100,1
 rhogargrabrsal <- rho_lagleadfun_parallel(dat, 'rsal', 'gargrabchl', 2,1,3,100,12)
 rhogargrabgtpload <- rho_lagleadfun_parallel(dat, 'gtpload', 'gargrabchl', 2,1,3,100,12)
 rhogargrabgdocload <- rho_lagleadfun_parallel(dat, 'gdocload', 'gargrabchl', 2,1,3,100,12)
+rhogargrabcph <- rho_lagleadfun_parallel(dat, 'cpH', 'gargrabchl', 2,1,3,100,12)
 
 #area_updated
 rhoareaacdoc <- rho_lagleadfun_parallel(dat, 'acdoc', 'area_updated', 3,2,4,100,12)
@@ -882,6 +893,8 @@ rhoarearTP <- rho_lagleadfun_parallel(dat, 'rTP', 'area_updated', 3,2,4,100,12)
 rhoareagsrainfall <- rho_lagleadfun_parallel(dat, 'gsrainfall', 'area_updated', 3,2,4,100,12)
 rhoareagtnload <- rho_lagleadfun_parallel(dat, 'gtnload', 'area_updated', 3,2,4,100,12)
 rhoareadcbre <- rho_lagleadfun_parallel(dat, 'dcbre', 'area_updated', 3,2,4,100,12)
+rhoareagdocload <- rho_lagleadfun_parallel(dat, 'gdocload', 'area_updated', 3,2,4,100,12)
+rhoareaaflow <- rho_lagleadfun_parallel(dat, 'aflow', 'area_updated', 3,2,4,100,12)
 
 future::plan(sequential)
 
@@ -1040,6 +1053,8 @@ ggtploadgargrab <- graphlag(gtploadgargrabchl, rhogargrabgtpload)
 ggtploadgargrab
 ggdocloadgargrab <- graphlag(gdocloadgargrabchl, rhogargrabgdocload)
 ggdocloadgargrab
+gcphgargrab <- graphlag(cphgargrabchl, rhogargrabcph)
+gcphgargrab
 gacdocarea1 <- graphlag(acdocarea, rhoareaacdoc)
 gacdocarea1
 grTParea <- graphlag(rTParea, rhoarearTP)
@@ -1050,7 +1065,10 @@ gdcbrearea <- graphlag(dcbrearea, rhoareadcbre)
 gdcbrearea
 ggtnloadarea <- graphlag(gtnloadarea, rhoareagtnload)
 ggtnloadarea
-
+ggdocloadarea <- graphlag(gdocloadarea, rhoareagdocload)
+ggdocloadarea
+gaflowarea <- graphlag(aflowarea, rhoareaaflow)
+gaflowarea
 
 
 ggsave(filename = 'plots/gtocarea_lag.png', plot = ggtocarea)
@@ -1097,7 +1115,8 @@ ggsave(filename = 'plots/gargrabrtoc_lag.png', plot = grTOCgargrab)
 ggsave(filename = 'plots/gargrabgtpload_lag.png', plot = ggtploadgargrab)
 ggsave(filename = 'plots/gargrabgdocload_lag.png', plot = ggdocloadgargrab)
 ggsave(filename = 'plots/area_updatedacdoc_lag.png', plot = gacdocarea1)
-
+ggsave(filename = 'plots/area_updateddcbre_lag.png', plot = gdcbrearea)
+ggsave(filename = 'plots/gargrabcph_lag.png', plot = gcphgargrab)
 
 ##CCM graphs at the max lag for significant variables
 #function to graph
@@ -1297,12 +1316,15 @@ lagamaxstagegargrab <- graphccmlag(dat, 'amaxstage', 'gargrabchl', 3, 2, 1, 3)
 lagrTOCgargrab <- graphccmlag(dat, 'rTOC', 'gargrabchl', 7, 2, 1, 3)
 laggtploadgargrab <- graphccmlag(dat, 'gtpload', 'gargrabchl', 1, 2, 1, 3)
 laggdocloadgargrab <- graphccmlag(dat, 'gdocload', 'gargrabchl', 1, 2, 1, 3)
+lagcphgargrab <- graphccmlag(dat, 'cpH', 'gargrabchl', 1, 2, 1, 3)
 
 #area - e = 3, t = 4, er = 5
 par(mfrow = c(1, 1))
 dev.off()
-glagacdocarea1 <- graphccmlag(dat, 'acdoc', 'area_updated', 3,2,4,1)
+glagacdocarea1 <- graphccmlag(dat, 'acdoc', 'area_updated', 1,3,2,4)
 glagacdocarea1
+glagdcbrearea1 <- graphccmlag(dat, 'dcbre', 'area_updated', 6,3,2,4)
+glagdcbrearea1
 
 #S-mapping to look at relationships
 #rchl and lag of dcbre
@@ -1359,5 +1381,53 @@ ggplot(dat)+
   geom_line(aes(x = date, y = rchl/20), color = 'green', inherit.aes = F)+
   theme_classic()
 
+str(dat$date)
+dat$date <- as.Date(dat$date)
+dat$acdoc <- dat2$acdoc
+dat2 <- dat_int
+dat2$date <- as.Date(dat2$date)
+str(aflow)
 
+ggplot(aflow)+
+  geom_line(aes(x = date, y = aflow))+
+  theme_classic()
+ggplot(dat)+
+  geom_line(aes(x = date, y = gdocload), color = 'blue')+
+  geom_line(data = dat2, aes(x = date, y = acdoc*30), color = 'green', inherit.aes = F)+
+  scale_x_date(date_breaks = "1 month", date_labels = "%m")
+  theme_classic()
 
+ggplot(dat)+
+  geom_line(aes(x = date, y = acdoc))+
+  theme_classic()
+
+monthly_summary <- dat %>%
+  mutate(month = month(date, label = TRUE, abbr = TRUE)) %>% # Extracts "Jan", "Feb", etc.
+  group_by(month) %>%
+  summarise(
+    docload_mean = mean(gdocload, na.rm = TRUE),
+    doc_mean = mean(acdoc, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(doc_mean = doc_mean*30) %>% 
+  pivot_longer(
+    cols = c(docload_mean, doc_mean),
+    names_to = "variable",
+    values_to = "mean_value"
+  ) 
+
+# 2. Plot both monthly averages on a 12-month x-axis
+ggplot(monthly_summary, aes(x = month, y = mean_value, color = variable, group = variable)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_color_manual(
+    values = c("docload_mean" = "#1f77b4", "doc_mean" = "#ff7f0e"),
+    labels = c("doc", "docload") # Custom legend names
+  ) +
+  labs(
+    title = "8-Year Monthly Average Comparison",
+    x = "Month",
+    y = "Mean Value",
+    color = "Metric"
+  ) +
+  theme_minimal()

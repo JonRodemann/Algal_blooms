@@ -14,7 +14,7 @@ library(tidyverse)
   dat2 <- dat2 %>% dplyr::filter(date > ymd('2016-01-01'))
   dat2 <- dat2 %>% dplyr::filter(date < ymd('2024-04-01'))
   
-  
+ 
   head(dat2)
   
   dat_int <- dat2 %>% dplyr::select(-date) %>% 
@@ -27,9 +27,13 @@ library(tidyverse)
       area_updated = as.numeric(unlist(area_updated))
     )
 
-  ggplot(data = dat_int, aes(x = date, y = area_updated))+
+  ggplot(data = dat_int, aes(x = date, y = aflow))+
     geom_line()+
     theme_classic()
+  ggplot(data = dat_int, aes(x = date, y = gdocload))+
+    geom_line()+
+    theme_classic()
+  
   
   dat_int$area_updated[2] <- 15557077 - (20822687 - 15557077)
   dat_int$area_updated[1] <- dat_int$area_updated[2] - (20822687 - 15557077)

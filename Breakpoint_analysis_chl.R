@@ -1,6 +1,7 @@
 ##Breakpoint analysis for chlorophyll
 
 #load packages
+
 library(tidyverse)
 library(lubridate)
 library(zoo)
@@ -9,7 +10,7 @@ library(changepoint)
 library(purrr)
 
 #Load in data - full time series
-dat <- read.csv('coastal_data_month.csv')
+dat <- read.csv('coastal_data_month3.csv')
 #Taylor Slough flows and stage
 tsflow <- read.csv('Data/Taylor_bridge_flow.csv')
 tsstage <- read.csv('Data/Taylor_bridge_stage.csv')
@@ -28,13 +29,13 @@ str(tsflow)
 marshstage <- marsh %>% dplyr::filter(DBKEY == 'meanstage') %>% mutate(date = mdy(Daily.Date))
 
 #reduce columns, remove NAs at beginning, fill in NAs
-dat2 <- dat %>% dplyr::select(date, gchl, rchl)
+dat2 <- dat %>% dplyr::select(date, gchl, rchl, gargrabchl)
 head(dat2)
 #chlorophyll data is not viable before 2011. subset
-dat2 <- dat2 %>% dplyr::filter(date > ymd('2010-01-01')) %>% dplyr::filter(date < ymd('2025-01-01'))
+dat2 <- dat2 %>% dplyr::filter(date > ymd('2010-10-01')) %>% dplyr::filter(date < ymd('2025-01-01'))
 
 dat_int <- dat2 %>% dplyr::select(-date) %>% 
-  mutate(across(everything(), ~ na.approx(., na.rm = FALSE))) %>% drop_na()
+  mutate(across(everything(), ~ na.approx(., na.rm = FALSE)))
 
 dat_date <- dat2 %>% dplyr::select(date)
 
@@ -292,13 +293,21 @@ breakpoint_analysis_chl <- function(
 
 #run the breakpoint analysis - garfield
 out_bic <- breakpoint_analysis_chl(
-  dat3, date_col="date", value_col="rchl",
-  min_seg_months=12, max_breaks=6,
+  dat3, date_col="date", value_col="gargrabchl",
+  min_seg_months=12, max_breaks=1,
   deseason_stl=TRUE, ic="BIC"
 )
 
 out_bic$results_mean
 out_bic$plot_mean
+
+df_clean <- out_bic$monthly_data %>% tidyr::drop_na(chl)
+ts_chl   <- ts(df_clean$chl, frequency = 12)
+stl_fit  <- stl(ts_chl, s.window = "periodic", robust = TRUE)
+y_deseas <- as.numeric(ts_chl - stl_fit$time.series[, "seasonal"])
+
+fs <- strucchange::Fstats(y_deseas ~ 1, from = 12 / length(y_deseas))
+plot(fs)
 
 
 #run the breakpoint analysis - tsflow
@@ -375,14 +384,14 @@ out_bic$test_global_mean
 
 # --- inputs (match what you used) ---
 h  <- 12                     # min_seg_months
-df <- dat3 %>% select(date, gchl)
+df <- dat3 %>% select(date, rchl)
 
 # 1) Monthly regularization (same as function)
 m_dat <- df %>%
   mutate(date = as.Date(date),
          ym   = as.yearmon(date)) %>%
   group_by(ym) %>%
-  summarise(chl = mean(gchl, na.rm = TRUE), .groups = "drop") %>%
+  summarise(chl = mean(rchl, na.rm = TRUE), .groups = "drop") %>%
   arrange(ym) %>%
   mutate(date = as.Date(ym))
 
