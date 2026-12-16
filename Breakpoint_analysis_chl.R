@@ -382,115 +382,274 @@ out_bic$test_global_mean
 
 #No breakpoints
 
-# --- inputs (match what you used) ---
-h  <- 12                     # min_seg_months
-df <- dat3 %>% select(date, rchl)
+# ---- Chlorophyll breakpoint tests + summary plots: one pass per site ----
+# The loop below repeats the same analysis for each site in `sites`.
+# Everything is computed from the test objects; nothing is typed in by hand.
+# Results are stored in `site_res[["rchl"]]`, `site_res[["gchl"]]`, etc.
+# (breakpoint results, supF test, Chow tests, segment summary, residual tests, plots).
 
-# 1) Monthly regularization (same as function)
-m_dat <- df %>%
-  mutate(date = as.Date(date),
-         ym   = as.yearmon(date)) %>%
-  group_by(ym) %>%
-  summarise(chl = mean(rchl, na.rm = TRUE), .groups = "drop") %>%
-  arrange(ym) %>%
-  mutate(date = as.Date(ym))
+# --- analysis settings (CHANGE these) ---
+sites        <- c(rchl = "Rankin", gchl = "Garfield")  # column in dat3 = label used in plot axes/titles
+h            <- 12           # min_seg_months: minimum months per segment
+max_breaks_r <- 6            # max # of breaks the BIC search may consider
+sig_level    <- 0.05         # significance level for the supF and Ljung-Box flags
+lb_lag       <- 12           # Ljung-Box lag (12 = one year)
 
-y_raw <- m_dat$chl
-ok    <- is.finite(y_raw)
-y_raw <- y_raw[ok]
-dates <- m_dat$date[ok]
-n     <- length(y_raw)
+# --- plot settings (CHANGE these) ---
+use_ar1_se   <- TRUE         # TRUE: segment-mean error bands use the autocorrelation-adjusted SE
+col_series   <- "darkgreen"  # chlorophyll time series
+# Break/marker colors use the Okabe-Ito colorblind-safe palette (blue, orange, grey);
+# lines also differ by linetype (solid vs dashed), so the meaning doesn't rely on color alone.
+col_sig      <- "#0072B2"    # breaks whose F exceeds the supF critical value (blue)
+col_nonsig   <- "#999999"    # breaks whose F is below the critical value (grey)
+col_supf     <- "#E69F00"    # supF peak marker (orange)
+band_mult    <- 1.96         # error band = mean +/- band_mult * SE (1.96 ~ 95%)
+base_size    <- 12           # plot font size
+x_break_by   <- "4 months"   # x-axis tick spacing: "4 months" = 3 per year, "6 months" = 2 per year
+x_label_fmt  <- "%b %Y"      # tick label format (e.g. "Jun 2016"); "%b '%y" gives "Jun '16"
+y_units      <- "µg/L"  # y-axis units shown in the label (µ = micro sign); "µg L⁻¹" gives µg L⁻¹
 
-# deseason to match your run (set FALSE if you ran raw)
-ts_chl <- ts(y_raw, frequency = 12)
-stl_fit <- stl(ts_chl, s.window = "periodic", robust = TRUE)
-y_ds <- as.numeric(ts_chl - stl_fit$time.series[, "seasonal"])
+site_res <- list()           # filled by the loop
 
-# 2) Global supF test for ≥1 break (respect h via trimming)
-fs <- Fstats(y_ds ~ 1,
-             from = h / n,             # trim so each side has at least h points
-             to   = 1 - h / n)
-supF <- sctest(fs, type = "supF")
-supF
-# supF$statistic and supF$p.value are your test results
+for (col in names(sites)) {
+  site <- sites[[col]]
+  cat("\n==========", site, "(", col, ") ==========\n")
 
-# 3) Chow tests at YOUR detected breakpoints (k = 5 from your results)
-n <- length(y_ds)
-
-# keep only admissible break points (enough data on both sides)
-valid_idx <- idx_breaks[idx_breaks > h & idx_breaks < (n - h)]
-
-# Chow tests at those points — use the *formula* interface
-chow_tbl <- tibble(
-  index = valid_idx,
-  date  = dates[valid_idx]
-) %>%
-  mutate(
-    test      = map(index, ~ sctest(y_ds ~ 1, type = "Chow", point = .x)),
-    statistic = map_dbl(test, ~ unname(.x$statistic)),
-    p_value   = map_dbl(test, ~ unname(.x$p.value)),
-    p_adj_BH  = p.adjust(p_value, method = "BH")  # optional multiple-testing adjust
-  ) %>%
-  select(-test)
-
-chow_tbl
-
-# Build segment boundaries from breaks
-cuts <- c(0, sort(out_bic$results_mean$index), n)
-seg_summary <- purrr::map_dfr(seq_len(length(cuts)-1), function(j){
-  idx <- (cuts[j]+1):cuts[j+1]
-  tibble(
-    segment = j,
-    start   = dates[min(idx)],
-    end     = dates[max(idx)],
-    n       = length(idx),
-    mean_ds = mean(y_ds[idx]),         # deseasoned mean
-    sd_ds   = sd(y_ds[idx]),
-    se_ds   = sd_ds / sqrt(n)
+  # ---- Breakpoint run for this site ----
+  # (run separately for each site so the tests below use that site's own breaks)
+  out_site <- breakpoint_analysis_chl(
+    dat3, date_col = "date", value_col = col,
+    min_seg_months = h, max_breaks = max_breaks_r,
+    deseason_stl = TRUE, ic = "BIC"
   )
-}) %>% 
-  mutate(delta_from_prev = mean_ds - dplyr::lag(mean_ds),
-         pct_change     = 100 * delta_from_prev / dplyr::lag(mean_ds))
+  print(out_site$results_mean)
 
-seg_summary
+  # Break indices from the selected model (row positions in the monthly series)
+  idx_breaks <- sort(out_site$results_mean$index)
+
+  # 1) Monthly regularization (same as function)
+  m_dat <- dat3 %>%
+    select(date, value = all_of(col)) %>%
+    mutate(date = as.Date(date),
+           ym   = as.yearmon(date)) %>%
+    group_by(ym) %>%
+    summarise(chl = mean(value, na.rm = TRUE), .groups = "drop") %>%
+    arrange(ym) %>%
+    mutate(date = as.Date(ym))
+
+  y_raw <- m_dat$chl
+  ok    <- is.finite(y_raw)
+  y_raw <- y_raw[ok]
+  dates <- m_dat$date[ok]
+  n     <- length(y_raw)
+
+  # deseason to match the function's run (STL, periodic seasonal)
+  ts_chl  <- ts(y_raw, frequency = 12)
+  stl_fit <- stl(ts_chl, s.window = "periodic", robust = TRUE)
+  y_ds    <- as.numeric(ts_chl - stl_fit$time.series[, "seasonal"])
+
+  # Sanity check: these dates should match out_site$results_mean$date.
+  # If they differ, the index bookkeeping between this block and the function has drifted.
+  if (length(idx_breaks) > 0 && !all(dates[idx_breaks] == sort(out_site$results_mean$date))) {
+    warning(site, ": break dates in the loop differ from the function output; check indexing.")
+  }
+
+  # 2) Global supF test for >= 1 break (respect h via trimming)
+  fs <- Fstats(y_ds ~ 1,
+               from = h / n,             # trim so each side has at least h points
+               to   = 1 - h / n)
+  supF <- sctest(fs, type = "supF")
+  print(supF)
+
+  # 2b) F statistic over time: F for a single mean shift at each candidate date.
+  #     The peak is the supF statistic; the dashed line is the 5% supF critical value.
+  #     Note: this is a single-break scan, so a second real break can be hidden
+  #     in the shadow of the largest peak.
+  fs_df <- tibble(
+    index = round(as.numeric(time(fs$Fstats)) * n),   # Fstats time is scaled 0-1; convert to row index
+    Fstat = as.numeric(fs$Fstats)
+  ) %>%
+    mutate(date = dates[index])
+
+  fs_crit <- boundary(fs)[1]                           # 5% critical value (constant for supF)
+  cat("supF =", round(supF$statistic, 2), " p =", signif(supF$p.value, 3),
+      " critical =", round(fs_crit, 2),
+      " peak date =", format(fs_df$date[which.max(fs_df$Fstat)]), "\n")
+
+  fs_plot <- ggplot(fs_df, aes(x = date, y = Fstat)) +
+    geom_line(linewidth = 0.7) +
+    geom_hline(yintercept = fs_crit, linetype = 2) +
+    geom_vline(xintercept = dates[idx_breaks], color = col_sig, linetype = 3) +
+    labs(x = NULL, y = "F statistic (mean shift at date)",
+         title = paste0(site, " chlorophyll: F statistic over time"),
+         subtitle = "Dashed = 5% supF critical value; blue dotted = BIC-selected breaks") +
+    theme_classic()
+  print(fs_plot)
+  ggsave(paste0("plots/", col, "_Fstat_over_time.png"), fs_plot, width = 8, height = 4.5, dpi = 300)
+
+  # 3) Chow tests at the detected breakpoints (descriptive only: the break dates were
+  #    chosen from the data, so these p-values are optimistic. See supF above.)
+  # keep only admissible break points (enough data on both sides)
+  valid_idx <- idx_breaks[idx_breaks > h & idx_breaks < (n - h)]
+
+  chow_tbl <- tibble(
+    index = valid_idx,
+    date  = dates[valid_idx]
+  ) %>%
+    mutate(
+      test      = map(index, ~ sctest(y_ds ~ 1, type = "Chow", point = .x)),
+      statistic = map_dbl(test, ~ unname(.x$statistic)),
+      p_value   = map_dbl(test, ~ unname(.x$p.value)),
+      p_adj_BH  = p.adjust(p_value, method = "BH")  # optional multiple-testing adjust
+    ) %>%
+    select(-test)
+  print(chow_tbl)
+
+  # Build segment boundaries from breaks
+  cuts <- c(0, idx_breaks, n)
+  seg_summary <- purrr::map_dfr(seq_len(length(cuts) - 1), function(j) {
+    idx <- (cuts[j] + 1):cuts[j + 1]
+    tibble(
+      segment = j,
+      start   = dates[min(idx)],
+      end     = dates[max(idx)],
+      n       = length(idx),
+      mean_ds = mean(y_ds[idx]),         # deseasoned mean
+      sd_ds   = sd(y_ds[idx]),
+      se_ds   = sd_ds / sqrt(n)
+    )
+  }) %>%
+    mutate(delta_from_prev = mean_ds - dplyr::lag(mean_ds),
+           pct_change      = 100 * delta_from_prev / dplyr::lag(mean_ds))
+  print(seg_summary)
+
+  # 4) Overall test: does a piecewise-constant mean fit better than one overall mean?
+  #    (nested-model F-test; same caveat as Chow: breaks were chosen from the data)
+  seg_id    <- factor(rep(seq_len(length(cuts) - 1), times = diff(cuts)))
+  fit_null  <- lm(y_ds ~ 1)
+  fit_seg   <- lm(y_ds ~ seg_id)
+  anova_seg <- anova(fit_null, fit_seg)
+  print(anova_seg)
+  cat("R-squared of segmented-mean model:", round(summary(fit_seg)$r.squared, 3), "\n")
+
+  # 5) Residual diagnostics: are the errors independent? (assumption behind the
+  #    Bai CIs, supF and Chow p-values)
+  res_seg <- residuals(fit_seg)
+  lb      <- Box.test(res_seg, lag = lb_lag, type = "Ljung-Box")
+  print(lb)
+  r1 <- acf(res_seg, plot = FALSE)$acf[2]
+  cat("Lag-1 autocorrelation of residuals:", round(r1, 3), "\n")
+
+  # Save the residual ACF plot (png, in the plots folder)
+  png(paste0("plots/", col, "_breakpoint_residual_acf.png"), width = 1600, height = 1000, res = 200)
+  acf(res_seg, lag.max = 24, main = paste0("ACF of residuals, segmented-mean model (", col, ")"))
+  dev.off()
+
+  # Lag-1 autocorrelation -> effective-sample-size factor, used only to widen the
+  # segment-mean error bands in the summary plot (use_ar1_se above).
+  n_eff_factor <- max((1 - r1) / (1 + r1), 0.05)      # floor avoids dividing by ~0
+
+  # ---- Summary plot ----
+  # Monthly series actually used in the tests
+  ts_df <- tibble(date = dates, value = y_raw)
+
+  # Segment means with error bands (from seg_summary)
+  seg_plot <- seg_summary %>%
+    mutate(se_used = if (use_ar1_se) se_ds / sqrt(n_eff_factor) else se_ds,
+           lo = mean_ds - band_mult * se_used,
+           hi = mean_ds + band_mult * se_used)
+
+  # Heights for the supF peak marker and the break F labels (above the data)
+  y_top_val <- max(ts_df$value, na.rm = TRUE) * 1.05   # supF peak marker
+  y_lab_val <- max(ts_df$value, na.rm = TRUE) * 1.14   # break F labels (above the marker)
+
+  # One row per break: date, CI window, and the F statistic at the break date.
+  # A break is flagged when its F exceeds the 5% supF critical value (fs_crit).
+  # The Bai CI can be NA when the break is sharply located; treat as the break month itself.
+  break_plot <- out_site$results_mean %>%
+    arrange(index) %>%
+    transmute(break_id, index, date,
+              ci_lower = dplyr::coalesce(ci_lower, date),
+              ci_upper = dplyr::coalesce(ci_upper, date)) %>%
+    left_join(fs_df %>% select(index, Fstat), by = "index") %>%
+    mutate(sig_label = if_else(Fstat > fs_crit, "F > critical", "F < critical"),
+           f_text    = paste0("F = ", round(Fstat, 1)),
+           y_lab     = y_lab_val)
+
+  # supF peak: only drawn if the supF test itself is significant
+  peak_row <- fs_df %>% slice_max(Fstat, n = 1, with_ties = FALSE) %>% mutate(y = y_top_val)
+  supf_layers <- if (supF$p.value < sig_level) {
+    list(
+      geom_point(data = peak_row, aes(x = date, y = y, shape = "supF peak"),
+                 fill = col_supf, color = "black", size = 4),
+      geom_text(data = peak_row, aes(x = date, y = y, label = paste0("F = ", round(Fstat, 1))),
+                hjust = 1.35, vjust = 0.4, size = 3)   # label sits to the LEFT of the marker
+    )
+  } else list()
+
+  p_summary <- ggplot() +
+    # segment-mean error bands, then the series, then the mean lines
+    geom_rect(data = seg_plot, aes(xmin = start, xmax = end, ymin = lo, ymax = hi),
+              fill = "black", alpha = 0.2) +
+    geom_line(data = ts_df, aes(x = date, y = value), color = col_series) +
+    geom_segment(data = seg_plot, aes(x = start, xend = end, y = mean_ds, yend = mean_ds),
+                 linewidth = 1) +
+    # break CI windows and break lines, styled by F vs. critical value
+    geom_rect(data = break_plot,
+              aes(xmin = ci_lower, xmax = ci_upper, ymin = -Inf, ymax = Inf, fill = sig_label),
+              alpha = 0.15) +
+    geom_vline(data = break_plot,
+               aes(xintercept = date, color = sig_label, linetype = sig_label), linewidth = 0.8) +
+    # break F labels: horizontal, in a band above the data, just right of each break line
+    geom_text(data = break_plot, aes(x = date, y = y_lab, label = f_text),
+              hjust = -0.1, vjust = 0.5, size = 3) +
+    scale_y_continuous(limits = c(NA, y_lab_val * 1.05)) +   # headroom for the marker and labels
+    scale_x_date(date_breaks = x_break_by, date_labels = x_label_fmt) +   # month ticks
+    supf_layers +
+    # limits fix the legend to both categories at every site, so the panel figure can share one legend
+    scale_color_manual(values = c("F > critical" = col_sig, "F < critical" = col_nonsig),
+                       limits = c("F > critical", "F < critical"),
+                       name = "Break (F vs. supF critical)") +
+    scale_fill_manual(values  = c("F > critical" = col_sig, "F < critical" = col_nonsig),
+                      limits = c("F > critical", "F < critical"),
+                      name = "Break (F vs. supF critical)") +
+    scale_linetype_manual(values = c("F > critical" = "solid", "F < critical" = "dashed"),
+                          limits = c("F > critical", "F < critical"),
+                          name = "Break (F vs. supF critical)") +
+    scale_shape_manual(values = c("supF peak" = 25), name = NULL) +
+    labs(x = "Date", y = paste0(site, " chlorophyll (", y_units, ")")) +
+    theme_classic(base_size = base_size) +
+    theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))   # rotated so month labels fit
+  print(p_summary)
+  ggsave(paste0("plots/", col, "_breakpoints_summary.png"), p_summary, width = 10, height = 5, dpi = 300)
+
+  # Keep everything for this site
+  site_res[[col]] <- list(
+    out = out_site, idx_breaks = idx_breaks, supF = supF, fs_df = fs_df, fs_crit = fs_crit,
+    chow = chow_tbl, seg_summary = seg_summary, anova_seg = anova_seg,
+    ljung_box = lb, lag1_autocorr = r1,
+    plot_summary = p_summary, plot_fstat = fs_plot
+  )
+}
+
+# Example: site_res$gchl$seg_summary, site_res$rchl$supF, site_res$gchl$plot_summary
+
+# ---- Panel figure: one summary plot per site, stacked and tagged A, B ----
+# Panels follow the order of `sites` (Rankin = A, Garfield = B). Uses the patchwork package.
+panel_width   <- 10          # CHANGE: figure width (inches)
+panel_height  <- 9           # CHANGE: figure height (inches)
+panel_tag_fmt <- "A"         # panel tag style: "A" (A, B), "a" (a, b), or "1" (1, 2)
+
+panel_plots <- lapply(site_res, function(x) x$plot_summary)   # list of ggplots, in site order
+panel_fig <- patchwork::wrap_plots(panel_plots, ncol = 1) +
+  patchwork::plot_layout(guides = "collect") +                 # one shared legend
+  patchwork::plot_annotation(tag_levels = panel_tag_fmt)
+print(panel_fig)
+
+ggsave("plots/chl_breakpoints_panel.png", panel_fig,
+       width = panel_width, height = panel_height, dpi = 300)
 
 dat3 %>% filter(date > ymd('2016-06-01')) %>% summarize(meanr = mean(rchl), sdr = sd(rchl), n = length(rchl), se = sd(rchl)/sqrt(n))
-
-ggplot() +
-  geom_line(data = dat3, aes(x = date, y = gchl), color = "darkgreen") +
-  # horizontal means
-  geom_segment(aes(x = ymd("2011-02-01"), xend = ymd("2016-05-01"),
-                   y = 1.49, yend = 1.49)) +
-  geom_segment(aes(x = ymd("2016-06-01"), xend = ymd("2024-12-01"),
-                   y = 9.04, yend = 9.04)) +
-  # CIs as rectangles (was ribbon)
-  annotate("rect", xmin = ymd("2011-02-01"), xmax = ymd("2016-05-01"),
-           ymin = 1.302, ymax = 1.678, alpha = 0.3) +
-  annotate("rect", xmin = ymd("2016-06-01"), xmax = ymd("2024-12-01"),
-           ymin = 8.0685, ymax = 10.01, alpha = 0.3) +
-  # breakpoint and its CI window
-  geom_vline(xintercept = as.Date("2016-05-01"), color = "darkblue") +
-  annotate("rect", xmin = ymd("2015-10-01"), xmax = ymd("2016-05-01"),
-           ymin = -Inf, ymax = Inf, alpha = 0.1) +
-  labs(x = "Date", y = "Garfield Chlorophyll") +
-  theme_classic()
-
-ggplot() +
-  geom_line(data = dat3, aes(x = date, y = rchl), color = "darkgreen") +
-  # horizontal means
-  geom_segment(aes(x = ymd("2011-02-01"), xend = ymd("2016-06-01"),
-                   y = 0.93, yend = 0.93)) +
-  geom_segment(aes(x = ymd("2016-07-01"), xend = ymd("2024-12-01"),
-                   y = 6.97, yend = 6.97)) +
-  # CIs as rectangles (was ribbon)
-  annotate("rect", xmin = ymd("2011-02-01"), xmax = ymd("2016-06-01"),
-           ymin = 0.79, ymax = 1.07, alpha = 0.3) +
-  annotate("rect", xmin = ymd("2016-07-01"), xmax = ymd("2024-12-01"),
-           ymin = 6, ymax = 7.94, alpha = 0.3) +
-  # breakpoint and its CI window
-  geom_vline(xintercept = as.Date("2016-06-01"), color = "darkblue") +
-  labs(x = "Date", y = "Rankin Chlorophyll") +
-  theme_classic()
 
 ?geom_hline
 #garfield time series has 5 breakpoints, first one in 2016 most significant
